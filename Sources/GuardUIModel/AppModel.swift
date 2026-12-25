@@ -220,7 +220,6 @@ import GuardCore
                         if reply.ok {
                             let endpoint=reply.status.gateway.split(separator:":")
                             let unchanged=self.settingsRevision==configVersion
-                            if endpoint.count==2,let port=UInt16(endpoint[1]) {self.settings.gateway=String(endpoint[0]);self.settings.port=port}
                             if let hint=currentChain {
                                 guard unchanged,reply.status.phase=="off",reply.status.configurationPath==hint.configurationPath,
                                       reply.status.fingerprint==hint.node.fingerprint,
@@ -232,6 +231,7 @@ import GuardCore
                                 self.settings.entryIPv4=IPv4.isPublic(hint.entry.server) ? hint.entry.server:nil
                                 self.currentChainMessage="已读取：\(hint.profileLabel) → \(hint.entry.name)。这是保存的选择；请核对前置连接和端点，再启动验证。"
                             }
+                            if endpoint.count==2,let port=UInt16(endpoint[1]) {self.settings.gateway=String(endpoint[0]);self.settings.port=port}
                         }
                     }
                     if operation == .start,reply.status.claudeRegistrationRequired==true {self.registrationAlert=true}
@@ -352,6 +352,16 @@ import GuardCore
             }
         }
     }
+    private func invalidateChainSelection(_ reason: String) {
+        confirmation = false
+        if settings.effectivePathMode == .chain {
+            settings.entryName = nil
+            settings.entryIPv4 = nil
+        }
+        entryProbeStale = !entryProbeMessage.isEmpty
+        state.entryCandidates = []
+        currentChainMessage = "读取失败，旧前置选择已失效。\(reason)"
+    }
     @discardableResult public func readFlClashCurrentChain(read:@escaping @Sendable ()throws->FlClashCurrentChain = {try FlClashCurrentChain.read()})->Task<Void,Never>? {
         guard !busy,!readingFlClash,state.phase=="off" else{return nil}
         readingFlClash=true;currentChainMessage="正在读取 FLClash 当前链路…";confirmation=false
@@ -366,9 +376,12 @@ import GuardCore
             case .success(let hint):
                 self.currentChainMessage="已读取保存的选择，正在登记生成配置…"
                 await self.request(.registerProxyConfiguration,configurationPath:hint.configurationPath,currentChain:hint)?.value
-                if !self.failure.isEmpty {self.currentChainMessage="当前链路未完成读取或登记，请查看错误信息。"}
+                if !self.failure.isEmpty, self.settingsRevision == configVersion, self.state.phase == "off" {
+                    self.invalidateChainSelection(self.failure)
+                }
             case .failure(let error):
-                self.currentChainMessage="当前链路未读取；未更改代理。";self.failure=String(describing:error)
+                self.failure=String(describing:error)
+                self.invalidateChainSelection(self.failure)
             }
         }
     }

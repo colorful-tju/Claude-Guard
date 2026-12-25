@@ -44,12 +44,13 @@ begin
     reject('chain-shape') unless groups.is_a?(Array) && (nodes+groups).all?{|x| x.is_a?(Hash) && x['name'].is_a?(String)}
     all=nodes+groups
     reject('chain-shape') unless all.map{|x|x['name']}.uniq.length==all.length
+    by_name=all.to_h{|item| [item['name'],item]}
     topology={}
     reachable=lambda do |name,seen|
       reject('chain-shape') if seen.include?(name) || seen.length>8
-      item=all.find{|x|x['name']==name}
+      item=by_name[name]
       return [] unless item
-      return [item] if nodes.include?(item)
+      return [item] unless groups.include?(item)
       reject('chain-selector') unless item['type']=='select'
       members=item['proxies'] || []
       reject('chain-shape') unless members.is_a?(Array) && members.all?{|x|x.is_a?(String)}
@@ -68,7 +69,7 @@ begin
         types=item['exclude-type'];reject('chain-filter') unless types.is_a?(String) && types.bytesize<=512
         aliases={'shadowsocks'=>'ss','shadowsocksr'=>'ssr','socks'=>'socks5'}
         excluded=types.downcase.split('|').map{|t|aliases.fetch(t,t)}
-        members=members.reject{|name| x=nodes.find{|node|node['name']==name};x && excluded.include?(x['type'].to_s.downcase)}
+        members=members.reject{|name| x=by_name[name];x && !groups.include?(x) && excluded.include?(x['type'].to_s.downcase)}
       end
       topology[name]=members.uniq
       members.uniq.flat_map{|x|reachable.call(x,seen+[name])}
@@ -82,10 +83,10 @@ begin
       e['tfo']!=true && e['mptcp']!=true
     end
     reject('chain-entry') if entries.empty?
-    reject('chain-count',entries.length) if entries.length>128
+    reject('chain-count',entries.length) if entries.length>512
     reject('chain-size') if entries.any?{|e| e['name'].bytesize>192 || e['server'].bytesize>253}
     chain={dialer:n['dialer-proxy'],groups:topology,entries:entries.map{|e|{name:e['name'],type:e['type'],server:e['server'],port:e['port']}}}
-    reject('chain-size') if JSON.generate(chain).bytesize>28000
+    reject('chain-size') if JSON.generate(chain).bytesize>192*1024
   else
     reject('providers') unless (d['proxy-providers'] || {}).empty?
     reject('node-count',nodes.length) unless nodes.length == 1

@@ -26,6 +26,33 @@ private final class CurrentChainFixture {
 }
 
 struct FlClashCurrentChainTests {
+    @Test func savedSelectionAtEndOfLargeGroup() throws {
+        let fixture = try CurrentChainFixture()
+        var config = try JSONSerialization.jsonObject(with: Data(contentsOf: fixture.generated)) as! [String: Any]
+        var nodes = config["proxies"] as! [[String: Any]]
+        nodes.remove(at: 1)
+        for index in 0..<511 {
+            nodes.insert(["name":"前置节点-大订阅-\(index)", "type":"vless", "server":"edge.example", "port":443], at: index)
+        }
+        config["proxies"] = nodes
+        config["proxy-groups"] = [["name":"Front","type":"select","proxies":["Region"]],
+                                  ["name":"Region","type":"select","include-all":true]]
+        try JSONSerialization.data(withJSONObject: config).write(to: fixture.generated)
+        let hint = try fixture.read()
+        #expect(hint.node.chain?.entries.count == 512)
+        #expect(hint.entry.name == "Entry")
+        #expect(hint.node.chain?.entries.last == hint.entry)
+    }
+    @Test @MainActor func failedReadInvalidatesPreviousEntry() async {
+        let model = AppModel(autoPoll:false, preferences:nil)
+        model.settings.pathMode = .chain
+        model.settings.entryName = "Old"
+        model.settings.entryIPv4 = "1.2.3.4"
+        model.confirmation = true
+        await model.readFlClashCurrentChain(read:{throw fail("513 exceeds 512")})?.value
+        #expect(model.settings.entryName == nil && model.settings.entryIPv4 == nil)
+        #expect(!model.confirmation && model.currentChainMessage.contains("513"))
+    }
     @Test func currentProfileUsesExactIDAndResolvesNestedSelectionWithoutSecrets() throws {
         let f=try CurrentChainFixture(),before=try Data(contentsOf:f.generated),r=try f.read()
         #expect(r.profileID==f.id && r.entry.name=="Entry" && r.node.server=="8.8.4.4")
@@ -68,10 +95,14 @@ struct FlClashCurrentChainTests {
     @Test @MainActor func changedFingerprintDoesNotApplySelection() async throws {
         let f=try CurrentChainFixture(),snapshot=try f.read()
         let model=AppModel(autoPoll:false,preferences:nil,transport:{_ in
-            var status=Status();status.fingerprint="changed";status.configurationPath=snapshot.configurationPath
+            var status=Status();status.gateway="8.8.4.4:5230";status.fingerprint="changed";status.configurationPath=snapshot.configurationPath
             return .init(ok:true,status:status)
         })
+        model.settings.pathMode = .chain
+        model.settings.entryName = "Old"
+        model.settings.entryIPv4 = "1.2.3.4"
         await model.readFlClashCurrentChain(read:{snapshot})?.value
+        #expect(model.settings.gateway.isEmpty && model.settings.entryIPv4 == nil)
         #expect(model.settings.entryName==nil && !model.confirmation && !model.failure.isEmpty)
     }
     @Test @MainActor func settingsChangeDuringReadDiscardsResult() async throws {

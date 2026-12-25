@@ -78,11 +78,11 @@ do {
                         if request.operation == .heartbeat {
                             try controller.heartbeat(clientPID:pid);var ack=Status();ack.phase="heartbeatAcknowledged"
                             var reply=Reply(ok:true,status:ack);reply.requestID=request.id
-                            try Wire.write(JSONEncoder().encode(reply),client);return
+                            try Wire.writeReply(JSONEncoder().encode(reply),client);return
                         }
                         if request.operation == .progress {
                             var reply=Reply(ok:true,status:controller.progressStatus());reply.requestID=request.id
-                            try Wire.write(JSONEncoder().encode(reply),client);return
+                            try Wire.writeReply(JSONEncoder().encode(reply),client);return
                         }
                         let ticket=admission.ticket()
                         if [.registerProxyConfiguration,.refreshClaudeRegistration,.selfTest,.udpStart,.start,.verify,.ipv6Off,.ipv6Automatic,.ipv6Restore].contains(request.operation){try controller.heartbeat(clientPID:pid)}
@@ -91,7 +91,7 @@ do {
                             if [.registerProxyConfiguration,.refreshClaudeRegistration,.selfTest,.udpStart,.start,.verify,.ipv6Off,.ipv6Automatic,.ipv6Restore].contains(request.operation),!admission.accepts(ticket){return Reply(ok:false,status:controller.status,error:"Queued start cancelled by OFF")}
                             return controller.handle(request)
                         };reply.requestID=request.id
-                        try Wire.write(JSONEncoder().encode(reply),client)
+                        try Wire.writeReply(JSONEncoder().encode(reply),client)
                     }catch { /* Fail closed; no state-changing command processed on unauthenticated input. */ }
                 }
             }

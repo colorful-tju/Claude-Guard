@@ -350,7 +350,7 @@ private struct LauncherView:View {
                     Picker("固定前置",selection:Binding(get:{model.settings.entryName ?? ""},set:{model.settings.entryName=$0;model.settings.entryIPv4=nil})) {
                         Text("请选择配置中的 TCP 前置").tag("")
                         ForEach(model.state.chainCandidate?.entries ?? [],id:\.name) {entry in
-                            Text("\(entry.name) · \(entry.type) · \(entry.server):\(entry.port)").tag(entry.name)
+                            Text("\(entry.name) · \(entry.type) · \(entry.server):\(String(entry.port))").tag(entry.name)
                         }
                     }
                     HStack {
@@ -370,7 +370,7 @@ private struct LauncherView:View {
                         }
                     }
                     if let warning=model.state.entryCandidateWarning {Text(warning).font(.caption).foregroundStyle(.orange)}
-                    if let candidates=model.state.entryCandidates,!candidates.isEmpty {
+                    if model.settings.entryName != nil, let candidates=model.state.entryCandidates,!candidates.isEmpty {
                         ScrollView(.horizontal) {HStack {ForEach(candidates,id:\.self) {ip in
                             Text(model.entryCandidateLabel(ip)).font(.caption.monospaced())
                         }}}

@@ -1,6 +1,7 @@
 import Foundation
 import Darwin
 import Testing
+import GuardCore
 @testable import GuardRuntime
 private final class SocketPair:@unchecked Sendable {
     var fds=[Int32](repeating:-1,count:2)
@@ -8,6 +9,19 @@ private final class SocketPair:@unchecked Sendable {
     deinit {for fd in fds{close(fd)}}
 }
 struct WireTests {
+    @Test func largeReplyRoundTripWithReport() async throws {
+        let pair = try SocketPair()
+        var status = Status()
+        status.report = String(repeating: "x", count: 32760)
+        let entries = (0..<512).map { ChainEntry(name:"前置节点-\($0)",type:"vless",server:"edge.example",port:443) }
+        status.chainCandidate = .init(dialer:"Front",entries:entries)
+        let data = try JSONEncoder().encode(Reply(ok:true,status:status))
+        #expect(data.count > 65536)
+        let writer = Task.detached { try Wire.writeReply(data,pair.fds[0]) }
+        #expect(try Wire.readReply(pair.fds[1],timeout:5) == data)
+        try await writer.value
+        #expect(throws:(any Error).self){try Wire.writeReply(Data(repeating:65,count:524288),pair.fds[0])}
+    }
     @Test func OFFInvalidatesAlreadyQueuedStarts() {
         let gate=RequestAdmission(),old=gate.ticket()
         gate.cancelPendingStarts()

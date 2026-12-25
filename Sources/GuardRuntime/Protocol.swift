@@ -84,6 +84,7 @@ public struct Installation:Codable,Sendable,Equatable {
 }
 public enum Wire {
     private static let maxFrame=65536
+    private static let maxReply = 512 * 1024
     private static func wait(_ fd:Int32,_ event:Int16,_ deadline:UInt64) throws {
         while true {
             let now=DispatchTime.now().uptimeNanoseconds
@@ -112,7 +113,33 @@ public enum Wire {
         throw fail("IPC frame too large")
     }
     public static func write(_ data:Data,_ fd:Int32,timeout:TimeInterval=5) throws {
-        guard data.count<maxFrame,!data.contains(10) else{throw fail("IPC frame too large or multiline")}
+        try sendFrame(data, fd, timeout: timeout, limit: maxFrame)
+    }
+    public static func writeReply(_ data: Data, _ fd: Int32) throws {
+        try sendFrame(data, fd, timeout: 5, limit: maxReply)
+    }
+    // One correlated reply per connection. Keep privileged requests on the smaller bound.
+    static func readReply(_ fd: Int32, timeout: TimeInterval) throws -> Data {
+        let end = try deadline(timeout)
+        var result = Data()
+        var buffer = [UInt8](repeating: 0, count: 16384)
+        while result.count < maxReply {
+            try wait(fd, Int16(POLLIN), end)
+            let length = min(buffer.count, maxReply - result.count)
+            let count = recv(fd, &buffer, length, MSG_DONTWAIT)
+            if count < 0, [EINTR, EAGAIN, EWOULDBLOCK].contains(errno) { continue }
+            guard count > 0 else { throw fail("IPC reply read failed") }
+            if let newline = buffer[..<count].firstIndex(of: 10) {
+                guard newline == count - 1 else { throw fail("Unexpected trailing IPC data") }
+                result.append(contentsOf: buffer[..<newline])
+                return result
+            }
+            result.append(contentsOf: buffer[..<count])
+        }
+        throw fail("IPC reply too large")
+    }
+    private static func sendFrame(_ data: Data, _ fd: Int32, timeout: TimeInterval, limit: Int) throws {
+        guard data.count<limit,!data.contains(10) else{throw fail("IPC frame too large or multiline")}
         let end=try deadline(timeout)
         var noSignal:Int32=1
         guard setsockopt(fd,SOL_SOCKET,SO_NOSIGPIPE,&noSignal,socklen_t(MemoryLayout<Int32>.size))==0 else{throw fail("IPC socket configuration failed")}
@@ -145,7 +172,7 @@ public enum Wire {
         let server=try guestHash(token:Data(bytes));guard server == (try codeHash(path:Paths.daemon)) else{throw fail("IPC daemon identity mismatch")}
         try write(JSONEncoder().encode(request),fd)
         let limit=responseTimeout(for:request.operation)
-        return try validate(JSONDecoder().decode(Reply.self,from:read(fd,timeout:limit)),for:request)
+        return try validate(JSONDecoder().decode(Reply.self,from:readReply(fd,timeout:limit)),for:request)
     }
 }
 public enum PrivateFiles {

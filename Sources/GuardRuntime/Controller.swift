@@ -776,7 +776,13 @@ public final class Controller: @unchecked Sendable {
             let original=String(describing:error)
             if request.operation == .inspect || request.operation == .registerProxyConfiguration {
                 status.configurationError=original
-                if request.operation == .inspect {status.fingerprint="";status.gateway=""}
+                if request.operation == .inspect {
+                    status.fingerprint=""
+                    status.gateway=""
+                    status.chainCandidate=nil
+                    status.entryCandidates=[]
+                    status.entryCandidateWarning=nil
+                }
                 log("configuration operation failed: "+original)
             }
             return .init(ok:false,status:status,error:original)

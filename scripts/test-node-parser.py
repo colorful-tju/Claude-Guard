@@ -27,8 +27,14 @@ class ParserTests(unittest.TestCase):
   def parse(): return subprocess.run(['/usr/bin/ruby','Resources/read-node.rb','--stdin'],input=json.dumps(raw).encode(),capture_output=True)
   result=parse();self.assertEqual(result.returncode,0)
   self.assertEqual([x['name'] for x in json.loads(result.stdout)['chain']['entries']],['正常'])
-  raw['proxies']=[dict(nodes[0],name='node'+str(i)) for i in range(129)]+[landing]
-  self.assertEqual(json.loads(parse().stdout)['errorCode'],'chain-count')
+  for count in (132,512,513):
+   raw['proxies']=[dict(nodes[0],name='前置节点'+str(i)) for i in range(count)]+[landing]
+   result=json.loads(parse().stdout)
+   if count<=512:
+    self.assertEqual(len(result['chain']['entries']),count)
+    self.assertEqual(result['chain']['entries'][-1]['name'],'前置节点'+str(count-1))
+   else:
+    self.assertEqual(result,{'errorCode':'chain-count','nodeCount':513})
   raw['proxy-groups'][0]['exclude-filter']='(a+)+$'
   self.assertEqual(json.loads(parse().stdout)['errorCode'],'chain-filter')
  def test_friend_old_config_reports_count_without_secrets(self):
